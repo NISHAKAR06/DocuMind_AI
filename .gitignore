@@ -1,0 +1,52 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.Python
+build/
+dist/
+
+# Virtual Environments
+.venv/
+venv/
+env/
+ENV/
+
+# Environment Variables & Secrets
+.env
+.env.*
+!.env.example
+
+# Runtime Data & Vector Storage
+data/uploads/*
+!data/uploads/.gitkeep
+data/chroma_db/*
+!data/chroma_db/.gitkeep
+data/documents_metadata.json
+data/*.tmp
+*.sqlite3
+*.db
+
+# Testing, Linting & Coverage
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.tox/
+.coverage
+.coverage.*
+htmlcov/
+
+# Notebooks & Scratch
+.ipynb_checkpoints/
+.notebook/
+
+# IDE, OS & Logs
+.vscode/
+.idea/
+*.swp
+*.swo
+*.log
+Thumbs.db
+desktop.ini
+.DS_Store
