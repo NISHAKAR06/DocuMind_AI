@@ -9,10 +9,125 @@ from typing import Any, Iterator, Optional
 import requests
 import streamlit as st
 
-BACKEND_URL = os.getenv("DOCUMIND_API_URL", "http://127.0.0.1:8000").rstrip("/")
+DEFAULT_BACKEND_URL = os.getenv("DOCUMIND_API_URL", "http://127.0.0.1:8000").rstrip("/")
 HEALTH_TIMEOUT = 5
 DEFAULT_TIMEOUT = 120
 UPLOAD_TIMEOUT = 300
+
+PROVIDER_UI_SPECS: dict[str, dict[str, Any]] = {
+    "ollama": {
+        "label": "Local Ollama (Default)",
+        "base_url": "",
+        "url_placeholder": "http://127.0.0.1:11434 (server default)",
+        "model": "",
+        "model_placeholder": "qwen2.5-coder:7b (server default)",
+        "suggested": "",
+        "requires_key": False,
+        "show_api_key": False,
+        "show_base_url": True,
+        "key_placeholder": "",
+    },
+    "gemini": {
+        "label": "Google Gemini",
+        "base_url": "",
+        "url_placeholder": "https://generativelanguage.googleapis.com",
+        "model": "gemini-2.5-flash",
+        "model_placeholder": "gemini-2.5-flash",
+        "suggested": "gemini-2.5-flash, gemini-2.5-pro, gemini-2.0-flash",
+        "requires_key": True,
+        "show_api_key": True,
+        "show_base_url": False,
+        "key_placeholder": "AIza...",
+    },
+    "anthropic": {
+        "label": "Anthropic Claude",
+        "base_url": "",
+        "url_placeholder": "https://api.anthropic.com",
+        "model": "claude-sonnet-4-20250514",
+        "model_placeholder": "claude-sonnet-4-20250514",
+        "suggested": "claude-sonnet-4-20250514, claude-3-5-haiku-latest",
+        "requires_key": True,
+        "show_api_key": True,
+        "show_base_url": False,
+        "key_placeholder": "sk-ant-...",
+    },
+    "openai": {
+        "label": "OpenAI",
+        "base_url": "https://api.openai.com/v1",
+        "url_placeholder": "https://api.openai.com/v1",
+        "model": "gpt-4o-mini",
+        "model_placeholder": "gpt-4o-mini",
+        "suggested": "gpt-4o-mini, gpt-4o, gpt-4.1-mini",
+        "requires_key": True,
+        "show_api_key": True,
+        "show_base_url": True,
+        "key_placeholder": "sk-...",
+    },
+    "groq": {
+        "label": "Groq",
+        "base_url": "https://api.groq.com/openai/v1",
+        "url_placeholder": "https://api.groq.com/openai/v1",
+        "model": "llama-3.3-70b-versatile",
+        "model_placeholder": "llama-3.3-70b-versatile",
+        "suggested": "llama-3.3-70b-versatile, llama-3.1-8b-instant",
+        "requires_key": True,
+        "show_api_key": True,
+        "show_base_url": True,
+        "key_placeholder": "gsk_...",
+    },
+    "openrouter": {
+        "label": "OpenRouter",
+        "base_url": "https://openrouter.ai/api/v1",
+        "url_placeholder": "https://openrouter.ai/api/v1",
+        "model": "openai/gpt-4o-mini",
+        "model_placeholder": "openai/gpt-4o-mini",
+        "suggested": "openai/gpt-4o-mini, anthropic/claude-sonnet-4, google/gemini-2.5-flash",
+        "requires_key": True,
+        "show_api_key": True,
+        "show_base_url": True,
+        "key_placeholder": "sk-or-...",
+    },
+    "deepseek": {
+        "label": "DeepSeek",
+        "base_url": "https://api.deepseek.com/v1",
+        "url_placeholder": "https://api.deepseek.com/v1",
+        "model": "deepseek-chat",
+        "model_placeholder": "deepseek-chat",
+        "suggested": "deepseek-chat, deepseek-reasoner",
+        "requires_key": True,
+        "show_api_key": True,
+        "show_base_url": True,
+        "key_placeholder": "sk-...",
+    },
+    "mistral": {
+        "label": "Mistral",
+        "base_url": "https://api.mistral.ai/v1",
+        "url_placeholder": "https://api.mistral.ai/v1",
+        "model": "mistral-small-latest",
+        "model_placeholder": "mistral-small-latest",
+        "suggested": "mistral-small-latest, mistral-large-latest, codestral-latest",
+        "requires_key": True,
+        "show_api_key": True,
+        "show_base_url": True,
+        "key_placeholder": "...",
+    },
+    "openai_compatible": {
+        "label": "Custom OpenAI-Compatible",
+        "base_url": "http://localhost:1234/v1",
+        "url_placeholder": "http://localhost:1234/v1",
+        "model": "local-model",
+        "model_placeholder": "local-model",
+        "suggested": "LM Studio, vLLM, LocalAI, or custom /v1 server",
+        "requires_key": False,
+        "show_api_key": True,
+        "show_base_url": True,
+        "key_placeholder": "Optional for local servers",
+    },
+}
+
+PROVIDER_LABELS: dict[str, str] = {
+    key: spec["label"] for key, spec in PROVIDER_UI_SPECS.items()
+}
 
 st.set_page_config(
     page_title="DocuMind AI",
@@ -327,16 +442,41 @@ CUSTOM_CSS = """
     [data-testid="stChatInput"] textarea {
         color: var(--text-primary) !important;
     }
+
+    /* Sidebar text inputs and expander */
+    section[data-testid="stSidebar"] [data-testid="stTextInput"] input {
+        background-color: var(--bg-surface) !important;
+        color: var(--text-primary) !important;
+        border: 1px solid var(--border-strong) !important;
+        border-radius: 8px !important;
+    }
+
+    section[data-testid="stSidebar"] [data-testid="stExpander"] {
+        background-color: var(--bg-canvas) !important;
+        border: 1px solid var(--border-subtle) !important;
+        border-radius: 10px !important;
+        margin-bottom: 0.75rem;
+    }
 </style>
 """
 st.markdown(CUSTOM_CSS, unsafe_allow_html=True)
+
+
+def get_backend_url() -> str:
+    raw = str(st.session_state.get("cfg_backend_url", DEFAULT_BACKEND_URL)).strip().rstrip("/")
+    return raw or DEFAULT_BACKEND_URL
 
 
 def _extract_error(response: requests.Response) -> str:
     try:
         payload = response.json()
         if isinstance(payload, dict) and payload.get("detail"):
-            return str(payload["detail"])
+            detail = payload["detail"]
+            if isinstance(detail, list) and detail:
+                first = detail[0]
+                if isinstance(first, dict) and first.get("msg"):
+                    return str(first["msg"])
+            return str(detail)
     except ValueError:
         pass
     return f"HTTP {response.status_code}: {response.text[:200]}"
@@ -344,7 +484,7 @@ def _extract_error(response: requests.Response) -> str:
 
 def api_health() -> tuple[bool, Optional[dict[str, Any]], Optional[str]]:
     try:
-        resp = requests.get(f"{BACKEND_URL}/health", timeout=HEALTH_TIMEOUT)
+        resp = requests.get(f"{get_backend_url()}/health", timeout=HEALTH_TIMEOUT)
         if resp.ok:
             return True, resp.json(), None
         return False, None, _extract_error(resp)
@@ -352,9 +492,25 @@ def api_health() -> tuple[bool, Optional[dict[str, Any]], Optional[str]]:
         return False, None, str(exc)
 
 
+def api_test_llm(
+    llm_config: dict[str, Any],
+) -> tuple[Optional[dict[str, Any]], Optional[str]]:
+    try:
+        resp = requests.post(
+            f"{get_backend_url()}/api/llm/test",
+            json={"llm_config": llm_config},
+            timeout=15,
+        )
+        if resp.ok:
+            return resp.json(), None
+        return None, _extract_error(resp)
+    except requests.RequestException as exc:
+        return None, f"Connection test failed: {exc}"
+
+
 def api_list_documents() -> tuple[list[dict[str, Any]], Optional[str]]:
     try:
-        resp = requests.get(f"{BACKEND_URL}/api/documents", timeout=DEFAULT_TIMEOUT)
+        resp = requests.get(f"{get_backend_url()}/api/documents", timeout=DEFAULT_TIMEOUT)
         if resp.ok:
             return resp.json().get("documents", []), None
         return [], _extract_error(resp)
@@ -366,7 +522,7 @@ def api_upload_document(file_name: str, file_bytes: bytes) -> tuple[Optional[dic
     try:
         files = {"file": (file_name, file_bytes, "application/pdf")}
         resp = requests.post(
-            f"{BACKEND_URL}/api/upload",
+            f"{get_backend_url()}/api/upload",
             files=files,
             timeout=UPLOAD_TIMEOUT,
         )
@@ -380,7 +536,7 @@ def api_upload_document(file_name: str, file_bytes: bytes) -> tuple[Optional[dic
 def api_delete_document(document_id: str) -> tuple[bool, Optional[str]]:
     try:
         resp = requests.delete(
-            f"{BACKEND_URL}/api/documents/{document_id}",
+            f"{get_backend_url()}/api/documents/{document_id}",
             timeout=DEFAULT_TIMEOUT,
         )
         if resp.ok:
@@ -392,7 +548,7 @@ def api_delete_document(document_id: str) -> tuple[bool, Optional[str]]:
 
 def api_queue_status() -> Optional[dict[str, Any]]:
     try:
-        resp = requests.get(f"{BACKEND_URL}/api/chat/queue", timeout=HEALTH_TIMEOUT)
+        resp = requests.get(f"{get_backend_url()}/api/chat/queue", timeout=HEALTH_TIMEOUT)
         if resp.ok:
             return resp.json()
     except requests.RequestException:
@@ -405,12 +561,20 @@ def api_chat_stream(
     question: str,
     result_meta: dict[str, Any],
     status_placeholder: Any = None,
+    llm_config: Optional[dict[str, Any]] = None,
 ) -> Iterator[str]:
     """Stream queue updates and tokens from FastAPI /api/chat/stream."""
+    request_body: dict[str, Any] = {
+        "document_id": document_id,
+        "question": question,
+    }
+    if llm_config is not None:
+        request_body["llm_config"] = llm_config
+
     try:
         with requests.post(
-            f"{BACKEND_URL}/api/chat/stream",
-            json={"document_id": document_id, "question": question},
+            f"{get_backend_url()}/api/chat/stream",
+            json=request_body,
             stream=True,
             timeout=DEFAULT_TIMEOUT,
         ) as resp:
@@ -472,6 +636,84 @@ def init_session_state() -> None:
         st.session_state.pending_question = None
     if "pending_doc_id" not in st.session_state:
         st.session_state.pending_doc_id = None
+    if "cfg_provider" not in st.session_state:
+        st.session_state.cfg_provider = "ollama"
+    if "cfg_base_url" not in st.session_state:
+        st.session_state.cfg_base_url = ""
+    if "cfg_api_key" not in st.session_state:
+        st.session_state.cfg_api_key = ""
+    if "cfg_model" not in st.session_state:
+        st.session_state.cfg_model = ""
+    if "cfg_temperature" not in st.session_state:
+        st.session_state.cfg_temperature = 0.2
+    if "cfg_backend_url" not in st.session_state:
+        st.session_state.cfg_backend_url = DEFAULT_BACKEND_URL
+    if "cfg_test_result" not in st.session_state:
+        st.session_state.cfg_test_result = None
+
+
+def _on_provider_change() -> None:
+    provider = st.session_state.cfg_provider
+    spec = PROVIDER_UI_SPECS.get(provider, PROVIDER_UI_SPECS["ollama"])
+    st.session_state.cfg_base_url = spec["base_url"]
+    st.session_state.cfg_model = spec["model"]
+    st.session_state.cfg_api_key = ""
+    st.session_state.cfg_test_result = None
+
+
+def _clear_test_result() -> None:
+    st.session_state.cfg_test_result = None
+
+
+def _reset_api_config() -> None:
+    st.session_state.cfg_provider = "ollama"
+    st.session_state.cfg_base_url = ""
+    st.session_state.cfg_api_key = ""
+    st.session_state.cfg_model = ""
+    st.session_state.cfg_temperature = 0.2
+    st.session_state.cfg_backend_url = DEFAULT_BACKEND_URL
+    st.session_state.cfg_test_result = None
+
+
+def build_ephemeral_llm_config() -> Optional[dict[str, Any]]:
+    """Build transient per-request LLM config from session state (returns None for server default)."""
+    provider = st.session_state.cfg_provider
+    base_url = str(st.session_state.cfg_base_url).strip().rstrip("/")
+    api_key = str(st.session_state.cfg_api_key).strip()
+    model = str(st.session_state.cfg_model).strip()
+    temperature = float(st.session_state.cfg_temperature)
+
+    if (
+        provider == "ollama"
+        and not base_url
+        and not model
+        and abs(temperature - 0.2) < 1e-6
+    ):
+        return None
+
+    cfg: dict[str, Any] = {
+        "provider": provider,
+        "temperature": temperature,
+    }
+    if base_url:
+        cfg["base_url"] = base_url
+    if model:
+        cfg["model"] = model
+    if api_key:
+        cfg["api_key"] = api_key
+    return cfg
+
+
+def is_missing_required_api_key() -> bool:
+    provider = st.session_state.cfg_provider
+    api_key = str(st.session_state.cfg_api_key).strip()
+    base_url = str(st.session_state.cfg_base_url).strip().lower()
+    spec = PROVIDER_UI_SPECS.get(provider, {})
+    if spec.get("requires_key"):
+        return not api_key
+    if provider == "openai_compatible" and (not base_url or "api.openai.com" in base_url):
+        return not api_key
+    return False
 
 
 def render_sources(sources: list[dict[str, Any]]) -> None:
@@ -520,33 +762,149 @@ with st.sidebar:
         unsafe_allow_html=True,
     )
 
+    ephemeral_cfg = build_ephemeral_llm_config()
+    missing_api_key = is_missing_required_api_key()
+
     if backend_ok and health_data:
-        llm_name = health_data.get("llm_model", "local")
-        if not health_data.get("ollama_connected"):
-            st.warning(
-                "Backend is online, but local Ollama is not reachable at `127.0.0.1:11434`. "
-                "Start Ollama to generate answers."
-            )
-        elif not health_data.get("model_available"):
-            st.warning(
-                f"Ollama is running, but model `{llm_name}` is not pulled. "
-                f"Run `ollama pull {llm_name}`."
-            )
-        else:
-            st.caption(f"Local LLM ready: `{llm_name}`")
-            if queue_data is not None:
-                st.caption(
-                    f"LLM Queue: {queue_data['active']} active · "
-                    f"{queue_data['pending']} waiting · "
-                    f"{queue_data['total_processed']} answered"
+        if ephemeral_cfg is None:
+            llm_name = health_data.get("llm_model", "local")
+            if not health_data.get("ollama_connected"):
+                st.warning(
+                    "Backend is online, but local Ollama is not reachable at `127.0.0.1:11434`. "
+                    "Start Ollama or configure an API below."
                 )
+            elif not health_data.get("model_available"):
+                st.warning(
+                    f"Ollama is running, but model `{llm_name}` is not pulled. "
+                    f"Run `ollama pull {llm_name}` or configure another API below."
+                )
+            else:
+                st.caption(f"Local LLM ready: `{llm_name}`")
+        else:
+            active_provider = PROVIDER_LABELS.get(
+                ephemeral_cfg["provider"], ephemeral_cfg["provider"]
+            )
+            active_model = ephemeral_cfg.get("model") or "default"
+            st.caption(f"Session API: `{active_provider}` · `{active_model}`")
+            if missing_api_key:
+                st.warning("Enter your API key in API Configuration below.")
+
+        if queue_data is not None:
+            st.caption(
+                f"LLM Queue: {queue_data['active']} active · "
+                f"{queue_data['pending']} waiting · "
+                f"{queue_data['total_processed']} answered"
+            )
     else:
         st.error(
-            f"Backend offline at `{BACKEND_URL}`. "
+            f"Backend offline at `{get_backend_url()}`. "
             "Run `uvicorn app.main:app --reload`."
         )
 
     is_busy = bool(st.session_state.is_generating)
+
+    with st.expander(
+        "API Configuration (Session Only)",
+        expanded=bool(st.session_state.cfg_test_result or missing_api_key),
+    ):
+        st.caption(
+            "Kept only in active browser session memory. Never saved to disk or backend."
+        )
+        st.selectbox(
+            "Provider",
+            options=list(PROVIDER_LABELS.keys()),
+            key="cfg_provider",
+            format_func=lambda key: PROVIDER_LABELS[key],
+            on_change=_on_provider_change,
+            disabled=is_busy,
+        )
+
+        selected_provider = st.session_state.cfg_provider
+        provider_spec = PROVIDER_UI_SPECS.get(
+            selected_provider, PROVIDER_UI_SPECS["ollama"]
+        )
+
+        if provider_spec["show_base_url"]:
+            st.text_input(
+                "Base URL",
+                key="cfg_base_url",
+                placeholder=provider_spec["url_placeholder"],
+                on_change=_clear_test_result,
+                disabled=is_busy,
+            )
+
+        if provider_spec["show_api_key"]:
+            st.text_input(
+                f"{provider_spec['label']} API Key",
+                key="cfg_api_key",
+                type="password",
+                placeholder=provider_spec["key_placeholder"],
+                on_change=_clear_test_result,
+                disabled=is_busy,
+            )
+
+        st.text_input(
+            "Model Name",
+            key="cfg_model",
+            placeholder=provider_spec["model_placeholder"],
+            on_change=_clear_test_result,
+            disabled=is_busy,
+        )
+        if provider_spec["suggested"]:
+            st.caption(f"Presets: {provider_spec['suggested']}")
+
+        st.slider(
+            "Temperature",
+            min_value=0.0,
+            max_value=2.0,
+            step=0.05,
+            key="cfg_temperature",
+            on_change=_clear_test_result,
+            disabled=is_busy,
+        )
+        st.text_input(
+            "Backend FastAPI URL",
+            key="cfg_backend_url",
+            placeholder=DEFAULT_BACKEND_URL,
+            on_change=_clear_test_result,
+            disabled=is_busy,
+        )
+
+        col_test, col_reset = st.columns([1, 1])
+        with col_test:
+            if st.button(
+                "Test API",
+                use_container_width=True,
+                disabled=is_busy or not backend_ok,
+            ):
+                test_payload = ephemeral_cfg or {"provider": "ollama"}
+                test_res, test_err = api_test_llm(test_payload)
+                if test_err:
+                    st.session_state.cfg_test_result = ("error", test_err)
+                elif test_res:
+                    if test_res.get("connected") and test_res.get("model_available"):
+                        st.session_state.cfg_test_result = ("success", test_res["message"])
+                    elif test_res.get("connected"):
+                        st.session_state.cfg_test_result = ("warning", test_res["message"])
+                    else:
+                        st.session_state.cfg_test_result = ("error", test_res["message"])
+                st.rerun()
+        with col_reset:
+            st.button(
+                "Reset",
+                use_container_width=True,
+                on_click=_reset_api_config,
+                disabled=is_busy,
+            )
+
+        if st.session_state.cfg_test_result:
+            kind, msg = st.session_state.cfg_test_result
+            if kind == "success":
+                st.success(msg)
+            elif kind == "warning":
+                st.warning(msg)
+            else:
+                st.error(msg)
 
     st.markdown('<div class="dm-section-label">Upload PDF</div>', unsafe_allow_html=True)
     uploaded_file = st.file_uploader(
@@ -743,10 +1101,15 @@ else:
                     render_sources(entry.get("sources") or [])
 
     # Render chat input BEFORE streaming with a fixed key & placeholder so only one input mounts
+    chat_placeholder = (
+        "Enter your API key in the sidebar to chat..."
+        if missing_api_key
+        else f"Ask a question about {active_doc['filename']}..."
+    )
     prompt = st.chat_input(
-        f"Ask a question about {active_doc['filename']}...",
+        chat_placeholder,
         key="documind_chat_input",
-        disabled=(not backend_ok) or is_busy,
+        disabled=(not backend_ok) or is_busy or missing_api_key,
     )
 
     if prompt and not is_busy:
@@ -779,6 +1142,7 @@ else:
                             question=target_question,
                             result_meta=stream_meta,
                             status_placeholder=status_holder,
+                            llm_config=ephemeral_cfg,
                         )
                     )
                 finally:

@@ -7,9 +7,13 @@ import uuid
 from pathlib import Path
 from typing import Iterator, Optional
 
-from app.schemas.chat_schema import ChatResponse, SourceReference
+from app.schemas.chat_schema import ChatResponse, LLMConfig, SourceReference
 from app.services.embedding_service import EmbeddingService
-from app.services.llm_service import LLMService, LLMServiceError
+from app.services.llm_service import (
+    LLMService,
+    LLMServiceError,
+    build_ephemeral_llm_service,
+)
 from app.services.pdf_processor import PDFProcessor
 from app.services.request_queue import LLMRequestQueue
 from app.services.retrieval_service import RetrievalService
@@ -140,9 +144,19 @@ class RAGPipeline:
             for page, score in sorted_pages
         ]
 
-    def answer_question(self, document_id: str, question: str) -> ChatResponse:
+    def _resolve_llm_service(self, llm_config: Optional[LLMConfig]) -> LLMService:
+        """Return default LLMService or a transient per-request service without storing config."""
+        return build_ephemeral_llm_service(llm_config, self.llm_service)
+
+    def answer_question(
+        self,
+        document_id: str,
+        question: str,
+        llm_config: Optional[LLMConfig] = None,
+    ) -> ChatResponse:
         """Run semantic retrieval, relevance validation, and grounded LLM generation."""
         rag_start = time.perf_counter()
+        active_llm = self._resolve_llm_service(llm_config)
 
         logger.info(
             "[RAG 1/5] Embedding query & searching ChromaDB | doc_id=%s | top_k=%d | threshold=%.2f",
@@ -199,12 +213,13 @@ class RAGPipeline:
 
             llm_start = time.perf_counter()
             logger.info(
-                "[RAG 4/5] Calling local Ollama LLM | job=%s | model=%s | temp=%.2f",
+                "[RAG 4/5] Calling LLM | job=%s | provider=%s | model=%s | temp=%.2f",
                 job_id,
-                self.llm_service.model,
-                self.llm_service.temperature,
+                active_llm.provider,
+                active_llm.model,
+                active_llm.temperature,
             )
-            answer = self.llm_service.generate_answer(
+            answer = active_llm.generate_answer(
                 question=question,
                 context=context,
             )
@@ -245,9 +260,15 @@ class RAGPipeline:
             status="success",
         )
 
-    def stream_question(self, document_id: str, question: str) -> Iterator[str]:
+    def stream_question(
+        self,
+        document_id: str,
+        question: str,
+        llm_config: Optional[LLMConfig] = None,
+    ) -> Iterator[str]:
         """Stream NDJSON events (tokens and final deduplicated sources) for a question."""
         rag_start = time.perf_counter()
+        active_llm = self._resolve_llm_service(llm_config)
 
         logger.info(
             "[RAG STREAM 1/5] Embedding query & searching ChromaDB | doc_id=%s | top_k=%d | threshold=%.2f",
@@ -320,7 +341,7 @@ class RAGPipeline:
                     {
                         "type": "queue",
                         "position": 0,
-                        "message": "Processing with local LLM...",
+                        "message": f"Processing with {active_llm.provider} ({active_llm.model})...",
                     }
                 )
                 + "\n"
@@ -328,13 +349,14 @@ class RAGPipeline:
 
             llm_start = time.perf_counter()
             logger.info(
-                "[RAG STREAM 4/5] Streaming from local Ollama LLM | job=%s | model=%s | temp=%.2f",
+                "[RAG STREAM 4/5] Streaming from LLM | job=%s | provider=%s | model=%s | temp=%.2f",
                 job_id,
-                self.llm_service.model,
-                self.llm_service.temperature,
+                active_llm.provider,
+                active_llm.model,
+                active_llm.temperature,
             )
 
-            for token in self.llm_service.stream_answer(
+            for token in active_llm.stream_answer(
                 question=question,
                 context=context,
             ):

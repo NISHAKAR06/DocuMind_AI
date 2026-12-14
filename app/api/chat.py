@@ -5,14 +5,49 @@ from fastapi import APIRouter, Depends, HTTPException, status
 from fastapi.responses import StreamingResponse
 
 from app.core.dependencies import ServiceContainer, get_services
-from app.schemas.chat_schema import ChatRequest, ChatResponse, QueueStatusResponse
+from app.schemas.chat_schema import (
+    ChatRequest,
+    ChatResponse,
+    LLMTestRequest,
+    LLMTestResponse,
+    QueueStatusResponse,
+)
 from app.services.embedding_service import EmbeddingError
-from app.services.llm_service import LLMServiceError
+from app.services.llm_service import LLMServiceError, build_ephemeral_llm_service
 from app.services.request_queue import QueueFullError
 from app.services.vector_store import VectorStoreError
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/api", tags=["Chat"])
+
+
+@router.post(
+    "/llm/test",
+    response_model=LLMTestResponse,
+    status_code=status.HTTP_200_OK,
+    summary="Verify transient LLM API configuration without storing credentials",
+)
+def test_llm_configuration(
+    payload: LLMTestRequest,
+    services: ServiceContainer = Depends(get_services),
+) -> LLMTestResponse:
+    """Test reachability and model availability for a per-request LLM config."""
+    transient_llm = build_ephemeral_llm_service(payload.llm_config, services.llm_service)
+    connected, model_available, message = transient_llm.test_connection()
+    logger.info(
+        "[LLM TEST] Ephemeral connection check | provider=%s | model=%s | connected=%s | model_available=%s",
+        transient_llm.provider,
+        transient_llm.model,
+        connected,
+        model_available,
+    )
+    return LLMTestResponse(
+        connected=connected,
+        model_available=model_available,
+        provider=transient_llm.provider,
+        model=transient_llm.model,
+        message=message,
+    )
 
 
 @router.get(
@@ -64,6 +99,7 @@ def chat_with_document(
         return services.rag_pipeline.answer_question(
             document_id=payload.document_id,
             question=payload.question,
+            llm_config=payload.llm_config,
         )
     except QueueFullError as exc:
         raise HTTPException(
@@ -121,6 +157,7 @@ def stream_chat_with_document(
         services.rag_pipeline.stream_question(
             document_id=payload.document_id,
             question=payload.question,
+            llm_config=payload.llm_config,
         ),
         media_type="application/x-ndjson",
     )
